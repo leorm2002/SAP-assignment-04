@@ -30,6 +30,7 @@ object AlarmManager {
         Behaviors
           .supervise(Behaviors.setup[AlarmSystemCommand] { controlCtx =>
             val siren = controlCtx.spawn(Siren(), "syren")
+            controlCtx.spawn(SensorNodeMonitor(controlCtx.self, config.sensors.map(_.name)),"sensor-node-monitor")
             AlarmSystem(config, siren)
           })
           .onFailure[Exception](SupervisorStrategy.restart)

@@ -1,6 +1,5 @@
 package it.ln.server.gameengine;
 
-import java.rmi.RemoteException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -8,14 +7,14 @@ import java.util.concurrent.TimeoutException;
 
 import it.ln.commons.Config;
 import it.ln.commons.Models.ClientMessage;
-import it.ln.server.gameengine.Game.EnrichedPlayer;
 import it.ln.server.gameengine.Game.Play;
 
 record GameHandler(TTTServiceImpl service, Game game) implements Runnable {
     @Override
     public void run() {
         try {
-            if (!notifyPlay()) {
+            final boolean initialNofiticationFailed = !notifyPlay();
+            if (initialNofiticationFailed) {
                 fail();
                 return;
             }
@@ -23,28 +22,31 @@ record GameHandler(TTTServiceImpl service, Game game) implements Runnable {
             while (service.games.containsKey(game.p1.p())) {
                 final Play play = nextPlay();
                 if (!game.isCurrent(play.p()) || !game.game.isLegal(play.x(), play.y())) {
-                    notifyPlay();
+                    final boolean nofiticationFailed = !notifyPlay();
+                    if (nofiticationFailed) {
+                        fail();
+                        return;
+                    }
                     continue;
                 }
 
                 game.with(play.x(), play.y(), game.getSymbol(play.p()));
 
                 if (game.checkWin(play.p())) {
-                    send(game.current, ClientMessage.Status.WON);
-                    send(game.isCurrent(game.p2.p()) ? game.p1 : game.p2, ClientMessage.Status.LOST);
-                    service.removeGame(game);
+                    notifyBoth(
+                            game.isCurrent(game.p1.p()) ? ClientMessage.Status.WON : ClientMessage.Status.LOST,
+                            game.isCurrent(game.p2.p()) ? ClientMessage.Status.WON : ClientMessage.Status.LOST);
                     return;
                 }
 
                 if (game.noMorePlays()) {
-                    send(game.p1, ClientMessage.Status.EVEN);
-                    send(game.p2, ClientMessage.Status.EVEN);
-                    service.removeGame(game);
+                    notifyBoth(ClientMessage.Status.EVEN, ClientMessage.Status.EVEN);
                     return;
                 }
 
                 game.switchCurrent();
-                if (!notifyPlay()) {
+                final boolean secondNotificationFailed = !notifyPlay();
+                if (secondNotificationFailed) {
                     fail();
                     return;
                 }
@@ -68,26 +70,19 @@ record GameHandler(TTTServiceImpl service, Game game) implements Runnable {
     }
 
     private void fail() {
-        send(game.p1, ClientMessage.Status.FAILED);
-        send(game.p2, ClientMessage.Status.FAILED);
+        notifyBoth(ClientMessage.Status.FAILED, ClientMessage.Status.FAILED);
+    }
+
+    private void notifyBoth(final ClientMessage first, final ClientMessage second) {
+        // Release server state before any remote call; each peer is notified
+        // independently so a stalled client cannot delay the other player's result.
         service.removeGame(game);
+        service.executor.submit(() -> service.notifyClient(game.p1, first));
+        service.executor.submit(() -> service.notifyClient(game.p2, second));
     }
 
     private boolean notifyPlay() {
-        try {
-            game.current.c().receive(new ClientMessage.YourTurn(game.game));
-            return true;
-        } catch (RemoteException e) {
-            System.out.println("Il giocatore si e' disconnesso bruscamente!");
-            return false;
-        }
+        return service.notifyClient(game.current, new ClientMessage.YourTurn(game.game));
     }
 
-    private static void send(EnrichedPlayer p, ClientMessage message) {
-        try {
-            p.c().receive(message);
-        } catch (RemoteException e) {
-            System.out.println("Il giocatore si e' disconnesso bruscamente!");
-        }
-    }
 }

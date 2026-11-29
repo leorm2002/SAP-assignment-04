@@ -225,10 +225,14 @@ object AlarmSystem {
       config: Config,
       timers: TimerScheduler[AlarmSystem.AlarmSystemCommand],
       siren: ActorRef[SirenCommand]
-  ): Behavior[AlarmSystemCommand] =
+  ): Behavior[AlarmSystemCommand] = {
+    // A sensor fault delete pending arming/entry delays. They nust not re-arm the system after the user acknowledges the fault with Unarm.
+    timers.cancelAll()
+    siren ! Siren.StartSiren
     Behaviors.receive { (ctx, msg) =>
       msg match {
         case Unarm(pin) if config.isValid(pin) => {
+          timers.cancelAll()
           siren ! Siren.StopSiren
           unarmed(config, timers, siren)
         }
@@ -250,5 +254,6 @@ object AlarmSystem {
         }
       }
     }
+  }
 
 }

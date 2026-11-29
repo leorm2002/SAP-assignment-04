@@ -7,10 +7,14 @@ import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import it.ln.client.clientapi.Client;
+import it.ln.commons.Models.ClientMessage;
 import it.ln.commons.Models.Player;
 import it.ln.server.gameengine.Game.EnrichedPlayer;
 import it.ln.server.gameengine.Game.Play;
@@ -62,6 +66,24 @@ public class TTTServiceImpl extends UnicastRemoteObject implements TTTService {
     void removeGame(Game game) {
         games.remove(game.p1.p());
         games.remove(game.p2.p());
+    }
+
+    boolean notifyClient(final EnrichedPlayer player, final ClientMessage message) {
+        final var notification = executor.submit(() -> {
+            player.c().receive(message);
+            return null;
+        });
+        try {
+            notification.get(Config.CALLBACK_TIMEOUT_MILLIS.toNanos(), TimeUnit.NANOSECONDS);
+            return true;
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (ExecutionException | TimeoutException error) {
+            return false;
+        } finally {
+            notification.cancel(true);
+        }
     }
 
 }

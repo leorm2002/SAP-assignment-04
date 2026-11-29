@@ -5,7 +5,10 @@ import java.rmi.server.UnicastRemoteObject;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 
-import it.ln.cli.Renderer;
+import javax.swing.Renderer;
+
+import it.ln.commons.CallbackSocketFactory;
+import it.ln.commons.Config;
 import it.ln.commons.Models.ClientMessage;
 import it.ln.commons.Models.Player;
 import it.ln.server.serverapi.TTTService;
@@ -19,7 +22,7 @@ class ClientImpl implements it.ln.client.clientapi.Client {
     public ClientImpl(TTTService server, Renderer r) throws RemoteException {
         this.server = server;
         this.r = r;
-        UnicastRemoteObject.exportObject(this, 0);
+        UnicastRemoteObject.exportObject(this, 0,new CallbackSocketFactory(Config.CALLBACK_TIMEOUT_MILLIS), null);
     }
 
     @Override
