@@ -30,15 +30,15 @@ record GameHandler(TTTServiceImpl service, Game game) implements Runnable {
                 game.with(play.x(), play.y(), game.getSymbol(play.p()));
 
                 if (game.checkWin(play.p())) {
-                    send(game.current, new ClientMessage.Won());
-                    send(game.isCurrent(game.p2.p()) ? game.p1 : game.p2, new ClientMessage.Lost());
+                    send(game.current, ClientMessage.Status.WON);
+                    send(game.isCurrent(game.p2.p()) ? game.p1 : game.p2, ClientMessage.Status.LOST);
                     service.removeGame(game);
                     return;
                 }
 
                 if (game.noMorePlays()) {
-                    send(game.p1, new ClientMessage.Even());
-                    send(game.p2, new ClientMessage.Even());
+                    send(game.p1, ClientMessage.Status.EVEN);
+                    send(game.p2, ClientMessage.Status.EVEN);
                     service.removeGame(game);
                     return;
                 }
@@ -68,8 +68,8 @@ record GameHandler(TTTServiceImpl service, Game game) implements Runnable {
     }
 
     private void fail() {
-        send(game.p1, new ClientMessage.Failed());
-        send(game.p2, new ClientMessage.Failed());
+        send(game.p1, ClientMessage.Status.FAILED);
+        send(game.p2, ClientMessage.Status.FAILED);
         service.removeGame(game);
     }
 

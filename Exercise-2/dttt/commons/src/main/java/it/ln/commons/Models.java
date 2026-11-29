@@ -18,22 +18,15 @@ public class Models {
         CIRCLE
     }
 
-    public sealed interface ClientMessage extends Serializable
-            permits ClientMessage.YourTurn, ClientMessage.Won, ClientMessage.Lost, ClientMessage.Even,
-            ClientMessage.Failed {
+    public sealed interface ClientMessage extends Serializable {
         record YourTurn(Board board) implements ClientMessage {
         }
 
-        record Won() implements ClientMessage {
-        }
-
-        record Lost() implements ClientMessage {
-        }
-
-        record Even() implements ClientMessage {
-        }
-
-        record Failed() implements ClientMessage {
+        enum Status implements ClientMessage {
+            WON,
+            LOST,
+            EVEN,
+            FAILED
         }
     }
 

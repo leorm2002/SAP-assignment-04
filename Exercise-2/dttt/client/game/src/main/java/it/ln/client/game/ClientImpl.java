@@ -34,19 +34,19 @@ class ClientImpl implements it.ln.client.clientapi.Client {
                 server.play(myIdentity, move.x(), move.y());
                 yield true;
             }
-            case ClientMessage.Won _ -> {
+            case ClientMessage.Status.WON -> {
                 r.won();
                 yield false;
             }
-            case ClientMessage.Lost _ -> {
+            case ClientMessage.Status.LOST -> {
                 r.lost();
                 yield false;
             }
-            case ClientMessage.Even _ -> {
+            case ClientMessage.Status.EVEN -> {
                 r.even();
                 yield false;
             }
-            case ClientMessage.Failed _ -> {
+            case ClientMessage.Status.FAILED -> {
                 r.failed();
                 yield false;
             }
