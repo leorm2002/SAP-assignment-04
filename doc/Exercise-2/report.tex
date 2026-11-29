@@ -1,25 +1,21 @@
-\documentclass[a4paper,10pt]{article}
+\documentclass[11pt,a4paper]{article}
 
 \usepackage[italian]{babel}
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
-\usepackage{geometry}
+\usepackage[margin=2.5cm]{geometry}
 \usepackage{enumitem}
 \usepackage{graphicx}
 \usepackage{float}
+\setlength{\emergencystretch}{3em}
 
-\geometry{margin=1.15cm}
-\setlength{\parindent}{0pt}
-\setlength{\parskip}{2pt}
-\setlist[itemize]{leftmargin=*,nosep}
-
-\title{\vspace{-1.2cm}Assignment 04 -- Distributed Tic Tac Toe}
+\title{\textbf{Assignment 04 -- Exercise \#2}\\
+Distributed Tic Tac Toe}
 \author{Leonardo Naddei}
-\date{}
+\date{\today}
 
 \begin{document}
 \maketitle
-\vspace{-0.6cm}
 
 \section{Obiettivo}
 Il progetto realizza una versione distribuita del gioco del tris tramite Java
@@ -56,14 +52,14 @@ Questa struttura evita che client e server dipendano dalle rispettive
 implementazioni concrete: entrambi conoscono solo le API remote.
 
 \section{Algoritmo}
-Durante l'analisi erano possibili due soluzioni principali. Poiche' RMI non
-fornisce un supporto nativo per invocazioni asincrone, la soluzione piu'
-semplice sarebbe stata un'architettura client-server con polling da parte dei
+Durante l'analisi sono state indiividuate due possibili soluzioni. La prima, siccome RMI non
+fornisce un supporto nativo per invocazioni asincrone, sarebbe stata la soluzione piu'
+semplice: un'architettura client-server con polling da parte dei
 client: ogni client avrebbe interrogato periodicamente il server per sapere se
 fosse il proprio turno o se la partita fosse terminata.
 
 E' stata invece implementata un'architettura reattiva basata su notifiche. Le
-invocazioni RMI non vengono usate come vere chiamate procedurali di dominio, ma
+invocazioni RMI non vengono usate come vere chiamate procedurali, ma
 come scambi di messaggi che causano transizioni di stato nel client o nel
 server. Il client invia \texttt{join} e \texttt{play}; il server invia messaggi
 di callback al client tramite \texttt{receive}.

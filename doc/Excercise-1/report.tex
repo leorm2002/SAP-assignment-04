@@ -1,26 +1,22 @@
-\documentclass[a4paper,10pt]{article}
+\documentclass[11pt,a4paper]{article}
 
 \usepackage[italian]{babel}
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
-\usepackage{geometry}
+\usepackage[margin=2.5cm]{geometry}
 \usepackage{enumitem}
 \usepackage{graphicx}
 \usepackage{xcolor}
 \usepackage{float}
+\setlength{\emergencystretch}{3em}
 
-\geometry{margin=1.15cm}
-\setlength{\parindent}{0pt}
-\setlength{\parskip}{2pt}
-\setlist[itemize]{leftmargin=*,nosep}
-
-\title{\vspace{-1.2cm}Assignment 04 -- Esercizio 1}
+\title{\textbf{Assignment 04 -- Exercise \#1}\\
+Smart Home Alarm with Apache Pekko Cluster}
 \author{Leonardo Naddei}
-\date{}
+\date{\today}
 
 \begin{document}
 \maketitle
-\vspace{-0.6cm}
 
 \section{Obiettivo}
 Il progetto realizza una simulazione concorrente e distribuita di un sistema di allarme
