@@ -52,29 +52,13 @@ Questa struttura evita che client e server dipendano dalle rispettive
 implementazioni concrete: entrambi conoscono solo le API remote.
 
 \section{Algoritmo}
-Durante l'analisi sono state indiividuate due possibili soluzioni. La prima, siccome RMI non
-fornisce un supporto nativo per invocazioni asincrone, sarebbe stata la soluzione piu'
-semplice: un'architettura client-server con polling da parte dei
-client: ogni client avrebbe interrogato periodicamente il server per sapere se
-fosse il proprio turno o se la partita fosse terminata.
+Durante l'analisi sono state indiividuate due possibili soluzioni: polling o callback. La prima sarebbe stata la soluzione piu' semplice: un'architettura client-server con polling da parte dei client: ogni client avrebbe interrogato periodicamente il server per sapere se fosse il proprio turno o se la partita fosse terminata.
 
-E' stata invece implementata un'architettura reattiva basata su notifiche. Le
-invocazioni RMI non vengono usate come vere chiamate procedurali, ma
-come scambi di messaggi che causano transizioni di stato nel client o nel
-server. Il client invia \texttt{join} e \texttt{play}; il server invia messaggi
-di callback al client tramite \texttt{receive}.
+E' stata invece implementata un'architettura reattiva basata su notifiche. RMI non supporta invocazioni asincrone, le invocazioni RMI non vengono usate quindi come vere chiamate procedurali, ma come scambi di messaggi non bloccanti che causano transizioni di stato nel client o nel server. Il client invia \texttt{join} e \texttt{play}; il server invia messaggi di callback al client tramite \texttt{receive}.
 
-Ogni game e' associato a un handler dedicato, eseguito su un virtual thread
-ottenuto dall'executor del server. Il server mantiene una coda di attesa per il
-matchmaking e una mappa \texttt{Player -> Game} per instradare le giocate al
-match corretto. Dentro ogni \texttt{Game} e' presente una coda producer-consumer:
-\texttt{TTTServiceImpl.play} produce una \texttt{Play}, mentre
-\texttt{GameHandler} consuma le mosse, aggiorna lo stato, valuta vittoria o
-pareggio e invia la prossima notifica.
+Ogni game e' associato a un handler dedicato, eseguito su un virtual thread nel server. Il server mantiene una coda di attesa per il matchmaking e una mappa \texttt{Player -> Game} per instradare le giocate al match corretto. Dentro ogni \texttt{Game} e' presente una coda producer-consumer: \texttt{TTTServiceImpl.play} produce una \texttt{Play}, mentre \texttt{GameHandler} consuma le mosse, aggiorna lo stato, valuta vittoria o pareggio e invia la prossima notifica.
 
-Il sistema puo' quindi essere letto come tre macchine a stati: una per il
-servizio server/matchmaking, una per il singolo match e una per il client. Le
-transizioni sono determinate dalle invocazioni RMI e dai messaggi accodati.
+Il sistema è quindi dato dall'unione di tre macchine a stati: una per il servizio server/matchmaking, una per il singolo match e una per il client. Le transizioni sono determinate dalle invocazioni RMI e dai messaggi accodati.
 
 \section{FSM server}
 La macchina a stati lato server descrive sia la fase di matchmaking sia il ciclo
@@ -108,7 +92,7 @@ contiene solo il protocollo di messaggi e puo' essere collegato a una CLI, a una
 GUI o a un altro frontend senza cambiare la logica distribuita.
 
 \section{Protocollo di messaggistica}
-Il protocollo verso il client e' rappresentato da una gerarchia sealed:
+Il protocollo verso il client e' rappresentato da una gerarchia sealed di enum e record:
 
 \begin{itemize}
       \item \texttt{YourTurn(board)}: il server notifica al giocatore che deve
