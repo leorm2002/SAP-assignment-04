@@ -1,0 +1,154 @@
+\documentclass[a4paper,10pt]{article}
+
+\usepackage[italian]{babel}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{geometry}
+\usepackage{enumitem}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{float}
+
+\geometry{margin=1.15cm}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{2pt}
+\setlist[itemize]{leftmargin=*,nosep}
+
+\title{\vspace{-1.2cm}Assignment 03 }
+\author{Leonardo Naddei}
+\date{}
+
+\begin{document}
+\maketitle
+\vspace{-0.6cm}
+
+\section{Obiettivo}
+Il progetto realizza una simulazione concorrente di un sistema di allarme
+domestico tramite Apache Pekko. Il sistema modella i componenti fisici
+principali, cioè centrale, sensori, tastierino e sirena, come attori
+indipendenti che comunicano esclusivamente tramite messaggi tipati.
+
+L'allarme può essere armato completamente oppure limitatamente ad alcune
+aree, può essere disarmato (solo completamente) tramite PIN e reagisce agli eventi prodotti dai
+sensori in base allo stato corrente. La configurazione iniziale viene letta da un documento json
+dove sono definiti PIN, sensori, aree e ritardi di ingresso e uscita.
+
+\section{Architettura}
+L'attore \textbf{AlarmManager} ha il ruolo di guardian del sistema:
+legge la configurazione validata (a livello di factory method), crea la sirena, la centrale d'allarme, i
+sensori e il tastierino, quindi conserva gli \texttt{ActorRef} dei componenti.
+Inoltre osserva lo stato dei sensori tramite \texttt{watch}: se un
+sensore termina con errore (possiamo immaginare equivalente a un tenativo di manomissione o a una batteria che si scarica),
+il manager notifica la centrale con un messaggio di disconnessione che scatenerà uno stato di allarme.
+
+\textbf{AlarmSystem} è l'unica autorità sullo stato logico dell'allarme.
+Riceve i comandi provenienti dal tastierino e dai sensori, verifica il PIN
+quando necessario e usa timer interni per modellare i ritardi configurati.
+
+\textbf{Sensor} rappresenta un sensore fisico. Quando riceve un \texttt{Trigger},
+inoltra alla centrale il nome del sensore scattato.
+
+\textbf{Keypad} rappresenta il tastierino e traduce i comandi utente in messaggi per la centrale.
+\textbf{Siren} può essere attiva o disattiva e reagisce solo ai comandi \texttt{StartSiren} e \texttt{StopSiren}.
+
+\begin{figure}[H]
+      \centering
+      \includegraphics[width=0.2\textwidth]{../../src/es1/diags/actorSystem.png}
+      \caption{Struttura dell'actor system e dei messaggi tra componenti.}
+\end{figure}
+
+\section{Macchina a stati}
+La centrale d'allarme è implementata come una macchina a stati. Il comportamento
+corrente determina quali messaggi vengono accettati, ignorati o trasformati in
+transizioni.
+
+\begin{itemize}
+      \item \textbf{Unarmed}: stato iniziale. Un PIN corretto avvia l'armamento
+            con timer di uscita; i trigger dei sensori vengono solo registrati.
+      \item \textbf{Arming}: stato "virtuale" rappresentato dal timer di uscita attivo. Alla
+            scadenza del timer il sistema entra in stato armato. Un comando
+            \texttt{Unarm} con PIN corretto annulla l'armamento.
+      \item \textbf{Armed}: i sensori attivi possono far partire il timer di
+            ingresso. Se sono state armate solo alcune aree, i sensori di aree non
+            attive vengono ignorati.
+      \item \textbf{Prealarming}: stato "virtuale" rappresentato dal timer di ingresso
+            attivo. Se l'utente disarma prima della scadenza, l'allarme viene
+            annullato; altrimenti si passa allo stato di allarme.
+      \item \textbf{Alarm}: la sirena viene attivata e resta accesa finch\'e non
+            viene ricevuto un PIN valido.
+      \item \textbf{SensorDied}: stato di errore raggiunto quando un sensore fallisce.
+            Anche questo stato richiede un PIN valido per tornare al sistema disarmato.
+\end{itemize}
+Gli stati virtuali sono stati osservabili dall'esterno ma che non hanno una vera controparte all'interno della macchina a stati concreta ma sono invece dati dall'unione di uno stato ed una condizione
+
+\begin{figure}[H]
+      \centering
+      \includegraphics[width=0.7\textwidth]{../../src/es1/diags/relationShip.png}
+      \caption{Rappresentazione FSM che modella lo stato del sistema}
+\end{figure}
+
+\section{Protocollo di messaggistica}
+La comunicazione interna è basata su messaggi immutabili e tipizzati. Il protocollo della centrale comprende:
+
+\begin{itemize}
+      \item \texttt{ArmAll(pin)}: richiede l'armamento completo del sistema.
+      \item \texttt{ArmAreas(pin, areas)}: arma solo le aree indicate.
+      \item \texttt{Unarm(pin)}: disarma il sistema oppure annulla un armamento in
+            corso.
+      \item \texttt{Tripped(sensorName)}: segnala lo scatto di un sensore.
+      \item \texttt{Disconnected(sensorName)}: segnala il fallimento di un
+            sensore osservato dal guardian.
+      \item \texttt{GetState(replyTo)}: restituisce lo stato corrente alla
+            dashboard o ad altri client.
+\end{itemize}
+
+Tastierino e Sensori espongono, rispettivamente, i comandi ArmAreas(pin, areas),  ArmAll(pin), Unarm(pin) e Trigger.
+Questi rappresentano gli eventi scatenati in seguito a un interazione con il mondo reale, in una "vera" implementazione sarebbero associati ad eventi hardware,
+qui vengono triggerati dall'interfacia Http nella dashboard di demo
+
+I timer, creati tramite funzionalità native di pekko sono confinati dentro \texttt{AlarmSystem}: \texttt{ArmTimerKey}
+modella l'exit delay, mentre \texttt{AlarmTimerKey} modella l'entry delay. In
+questo modo la temporizzazione resta parte del comportamento della centrale e
+non viene distribuita sugli altri attori.
+
+\section{Interfaccia HTTP}
+Il sistem espnoe espone una API HTTP tramite le Pekko Http. Una semplice dashboard HTML interroga
+periodicamente lo stato del sistema. Gli endpoint principali 1:1 con i comandi accettati dagli attori sono:
+
+\begin{itemize}
+      \item \texttt{GET /sensors}: restituisce la lista dei sensori configurati.
+      \item \texttt{POST /trigger/\{sensorName\}}: simula lo scatto di un sensore.
+      \item \texttt{POST /arm/\{pin\}}: invia un comando di armamento completo.
+      \item \texttt{POST /unarm/\{pin\}}: invia un comando di disarmo.
+      \item \texttt{GET /getStatus}: legge lo stato corrente della centrale.
+\end{itemize}
+
+La dashboard permette di simulare l'interazione con il sistema da parte di un utente.
+
+\begin{figure}[H]
+      \centering
+      \includegraphics[width=0.7\textwidth]{../../src/es1/diags/dash.png}
+      \caption{Dashboard web per interagire con sensori, tastierino e stato.}
+\end{figure}
+
+\section{Scelte progettuali}
+La scelta degli attori separa chiaramente le responsabilitò: tutte le decisioni di dominio sono
+concentrate in \texttt{AlarmSystem}, mentre \texttt{AlarmManager} si occupa
+della costruzione e della supervisione dei componenti.
+
+Per la demo e per l'interfaccia HTTP si è scelto di accedere direttamente ai
+componenti sottostanti ottenendoli tramite una \emph{ask} al guardian.
+Il messaggio \texttt{GetComponents} restituisce infatti
+gli \texttt{ActorRef} di sensori, centrale e tastierino, permettendo al codice
+esterno di simulare l'hardware sottostante: pressione dei tasti, trigger dei
+sensori e lettura dello stato.
+
+Questa scelta espone intenzionalmente componenti interni del sistema.
+In una vera integrazione dall'esterno sarebbe preferibile un pattern simile a \emph{facade}: il \texttt{GuardianActor}
+dovrebbe rimanere l'unico punto di accesso pubblico e offrire comandi di alto
+livello, incapsulando il sistema e nascondendo i singoli \texttt{ActorRef}
+interni. In questo modo client HTTP, hardware reale o altri sottosistemi non
+dipenderebbero dalla struttura interna degli attori.
+
+
+\end{document}
