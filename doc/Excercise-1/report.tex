@@ -14,7 +14,7 @@
 \setlength{\parskip}{2pt}
 \setlist[itemize]{leftmargin=*,nosep}
 
-\title{\vspace{-1.2cm}Assignment 03 }
+\title{\vspace{-1.2cm}Assignment 04 -- Esercizio 1}
 \author{Leonardo Naddei}
 \date{}
 
@@ -23,8 +23,8 @@
 \vspace{-0.6cm}
 
 \section{Obiettivo}
-Il progetto realizza una simulazione concorrente di un sistema di allarme
-domestico tramite Apache Pekko. Il sistema modella i componenti fisici
+Il progetto realizza una simulazione concorrente e distribuita di un sistema di allarme
+domestico tramite Apache Pekko Cluster. Il sistema modella i componenti fisici
 principali, cioè centrale, sensori, tastierino e sirena, come attori
 indipendenti che comunicano esclusivamente tramite messaggi tipati.
 
@@ -34,27 +34,27 @@ sensori in base allo stato corrente. La configurazione iniziale viene letta da u
 dove sono definiti PIN, sensori, aree e ritardi di ingresso e uscita.
 
 \section{Architettura}
-L'attore \textbf{AlarmManager} ha il ruolo di guardian del sistema:
-legge la configurazione validata (a livello di factory method), crea la sirena, la centrale d'allarme, i
-sensori e il tastierino, quindi conserva gli \texttt{ActorRef} dei componenti.
-Inoltre osserva lo stato dei sensori tramite \texttt{watch}: se un
-sensore termina con errore (possiamo immaginare equivalente a un tenativo di manomissione o a una batteria che si scarica),
-il manager notifica la centrale con un messaggio di disconnessione che scatenerà uno stato di allarme.
-
+Ogni nodo avvia un actor system \texttt{Alarm}, con ruolo configurato all'avvio. L'attore \textbf{AlarmManager} è il guardian locale: riceve la configurazione, inizializza il \emph{Cluster Sharding} e crea un tastierino locale. Mantieni i riferimenti alla centrale ai sensori e al tastierino.
 \textbf{AlarmSystem} è l'unica autorità sullo stato logico dell'allarme.
 Riceve i comandi provenienti dal tastierino e dai sensori, verifica il PIN
 quando necessario e usa timer interni per modellare i ritardi configurati.
 
-\textbf{Sensor} rappresenta un sensore fisico. Quando riceve un \texttt{Trigger},
-inoltra alla centrale il nome del sensore scattato.
+\textbf{Sensor} rappresenta un sensore fisico. Quando riceve un \texttt{Trigger} o un evento specifico del proprio tipo (movimento, apertura porta o finestra), inoltra alla centrale il nome del sensore scattato tramite il suo \texttt{EntityRef}.
 
 \textbf{Keypad} rappresenta il tastierino e traduce i comandi utente in messaggi per la centrale.
 \textbf{Siren} può essere attiva o disattiva e reagisce solo ai comandi \texttt{StartSiren} e \texttt{StopSiren}.
 
 \begin{figure}[H]
       \centering
-      \includegraphics[width=0.2\textwidth]{../../src/es1/diags/actorSystem.png}
-      \caption{Struttura dell'actor system e dei messaggi tra componenti.}
+      {\small
+      \begin{tabular}{ccccc}
+            \fbox{\begin{tabular}{c}\textbf{Nodo keypad}\\HTTP / demo\\Keypad locale\end{tabular}}
+            & $\longrightarrow$ &
+            \fbox{\begin{tabular}{c}\textbf{Nodo control}\\Alarm/home\\Siren (figlio locale)\end{tabular}}
+            & $\longleftarrow$ &
+            \fbox{\begin{tabular}{c}\textbf{Nodo sensors}\\MotionSensor\\DoorWindowSensor\end{tabular}}
+      \end{tabular}}
+      \caption{Distribuzione dei componenti per ruolo; i messaggi alla centrale passano tramite Cluster Sharding.}
 \end{figure}
 
 \section{Macchina a stati}
@@ -63,7 +63,8 @@ corrente determina quali messaggi vengono accettati, ignorati o trasformati in
 transizioni.
 
 \begin{itemize}
-      \item \textbf{Unarmed}: stato iniziale. Un PIN corretto avvia l'armamento
+      \item \textbf{Recovery}: stato iniziale a ogni creazione o restart. Armamento ed eventi dei sensori vengono ignorati; solo \texttt{Unarm} con PIN corretto porta a \textbf{Unarmed}.
+      \item \textbf{Unarmed}: sistema disarmato. Un PIN corretto avvia l'armamento
             con timer di uscita; i trigger dei sensori vengono solo registrati.
       \item \textbf{Arming}: stato "virtuale" rappresentato dal timer di uscita attivo. Alla
             scadenza del timer il sistema entra in stato armato. Un comando
@@ -76,20 +77,21 @@ transizioni.
             annullato; altrimenti si passa allo stato di allarme.
       \item \textbf{Alarm}: la sirena viene attivata e resta accesa finch\'e non
             viene ricevuto un PIN valido.
-      \item \textbf{SensorDied}: stato di errore raggiunto quando un sensore fallisce.
+      \item \textbf{SensorDied}: stato di errore raggiunto alla ricezione di \texttt{Disconnected}.
             Anche questo stato richiede un PIN valido per tornare al sistema disarmato.
 \end{itemize}
 Gli stati virtuali sono stati osservabili dall'esterno ma che non hanno una vera controparte all'interno della macchina a stati concreta ma sono invece dati dall'unione di uno stato ed una condizione
 
 \begin{figure}[H]
       \centering
-      \includegraphics[width=0.7\textwidth]{../../src/es1/diags/relationShip.png}
-      \caption{Rappresentazione FSM che modella lo stato del sistema}
+      \fbox{\texttt{Recovery}} $\longrightarrow$ \fbox{\texttt{Unarmed}}
+      \quad (\texttt{Unarm} con PIN corretto)\par\smallskip
+      \includegraphics[width=0.7\textwidth]{images/relationShip.png}
+      \caption{Uscita da Recovery e sottomacchina operativa da Unarmed; exit timer e entry timer indicano Arming e Prealarming.}
 \end{figure}
 
 \section{Protocollo di messaggistica}
-La comunicazione interna è basata su messaggi immutabili e tipizzati. Il protocollo della centrale comprende:
-
+La comunicazione interna è basata su messaggi immutabili e tipizzati. Tutti i messaggi estendono il marker \texttt{CborSerializable}, associato a Jackson CBOR in \texttt{application.conf} per la serializzazione tra nodi. Il protocollo della centrale comprende:
 \begin{itemize}
       \item \texttt{ArmAll(pin)}: richiede l'armamento completo del sistema.
       \item \texttt{ArmAreas(pin, areas)}: arma solo le aree indicate.
@@ -97,7 +99,7 @@ La comunicazione interna è basata su messaggi immutabili e tipizzati. Il protoc
             corso.
       \item \texttt{Tripped(sensorName)}: segnala lo scatto di un sensore.
       \item \texttt{Disconnected(sensorName)}: segnala il fallimento di un
-            sensore osservato dal guardian.
+            sensore. In questa versione (cluster) il guardian non usa \texttt{watch} ma lo riceve
       \item \texttt{GetState(replyTo)}: restituisce lo stato corrente alla
             dashboard o ad altri client.
 \end{itemize}
@@ -112,7 +114,8 @@ questo modo la temporizzazione resta parte del comportamento della centrale e
 non viene distribuita sugli altri attori.
 
 \section{Interfaccia HTTP}
-Il sistem espnoe espone una API HTTP tramite le Pekko Http. Una semplice dashboard HTML interroga
+Il nodo \texttt{keypad} espone una API HTTP tramite Pekko HTTP su \texttt{localhost:8080}.
+Una semplice dashboard HTML interroga
 periodicamente lo stato del sistema. Gli endpoint principali 1:1 con i comandi accettati dagli attori sono:
 
 \begin{itemize}
@@ -124,31 +127,31 @@ periodicamente lo stato del sistema. Gli endpoint principali 1:1 con i comandi a
 \end{itemize}
 
 La dashboard permette di simulare l'interazione con il sistema da parte di un utente.
+Per avviare la demo si eseguono, da \texttt{Exercise-1}, in tre terminali:
+\begin{verbatim}
+sbt "runMain run 7355 control"
+sbt "runMain run 7356 sensors"
+sbt "runMain HttpServer 7357"
+\end{verbatim}
+I seed node sono definiti in \texttt{application.conf}. Dopo l'avvio si apre
+\texttt{http://localhost:8080} e si invia \texttt{Unarm} con il PIN configurato
+(\texttt{1234}) per uscire da \texttt{Recovery}.
 
 \begin{figure}[H]
       \centering
-      \includegraphics[width=0.7\textwidth]{../../src/es1/diags/dash.png}
+      \includegraphics[width=0.7\textwidth]{images/dash.png}
       \caption{Dashboard web per interagire con sensori, tastierino e stato.}
 \end{figure}
 
 \section{Scelte progettuali}
-La scelta degli attori separa chiaramente le responsabilitò: tutte le decisioni di dominio sono
-concentrate in \texttt{AlarmSystem}, mentre \texttt{AlarmManager} si occupa
-della costruzione e della supervisione dei componenti.
+La scelta degli attori separa chiaramente le responsabilità: tutte le decisioni di dominio sono concentrate in \texttt{AlarmSystem}, mentre \texttt{AlarmManager} si occupa dell'inizializzazione dello sharding e del tastierino locale. Lo sharding instrada i messaggi tramite tipo e id dell'entità, indipendentemente dal nodo che la ospita.
 
-Per la demo e per l'interfaccia HTTP si è scelto di accedere direttamente ai
-componenti sottostanti ottenendoli tramite una \emph{ask} al guardian.
-Il messaggio \texttt{GetComponents} restituisce infatti
-gli \texttt{ActorRef} di sensori, centrale e tastierino, permettendo al codice
-esterno di simulare l'hardware sottostante: pressione dei tasti, trigger dei
-sensori e lettura dello stato.
+La centrale è supervisionata con strategia di restart. Lo stato e i timer rimangono in memoria e la passivazione automatica per inattività è disabilitata. A seguito di restart o riallocazione lo stato precedente non viene ripristinato: la centrale riparte in \texttt{Recovery} e richiede un disarmo con PIN valido. Per riallocarla dopo la perdita del nodo \texttt{control} deve essere disponibile un altro nodo con lo stesso ruolo, avviabile ad esempio con \texttt{sbt "runMain run 7358 control"}.
+
+Per la demo e per l'interfaccia HTTP si è scelto di accedere direttamente ai componenti sottostanti ottenendoli tramite una \emph{ask} al guardian. Il messaggio \texttt{GetComponents} restituisce infatti gli \texttt{EntityRef} di sensori e centrale e l'\texttt{ActorRef} del tastierino, permettendo al codice esterno di simulare l'hardware sottostante: pressione dei tasti, trigger dei sensori e lettura dello stato.
 
 Questa scelta espone intenzionalmente componenti interni del sistema.
-In una vera integrazione dall'esterno sarebbe preferibile un pattern simile a \emph{facade}: il \texttt{GuardianActor}
-dovrebbe rimanere l'unico punto di accesso pubblico e offrire comandi di alto
-livello, incapsulando il sistema e nascondendo i singoli \texttt{ActorRef}
-interni. In questo modo client HTTP, hardware reale o altri sottosistemi non
-dipenderebbero dalla struttura interna degli attori.
 
+In una vera integrazione dall'esterno sarebbe preferibile un pattern simile a \emph{facade}: il guardian \texttt{AlarmManager} dovrebbe rimanere l'unico punto di accesso pubblico e offrire comandi di alto livello, incapsulando il sistema e nascondendo i singoli riferimenti interni. In questo modo client HTTP, hardware reale o altri sottosistemi non dipenderebbero dalla struttura interna degli attori.
 
 \end{document}
