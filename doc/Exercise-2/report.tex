@@ -54,7 +54,7 @@ implementazioni concrete: entrambi conoscono solo le API remote.
 \section{Algoritmo}
 Durante l'analisi sono state indiividuate due possibili soluzioni: polling o callback. La prima sarebbe stata la soluzione piu' semplice: un'architettura client-server con polling da parte dei client: ogni client avrebbe interrogato periodicamente il server per sapere se fosse il proprio turno o se la partita fosse terminata.
 
-E' stata invece implementata un'architettura reattiva basata su notifiche. RMI non supporta invocazioni asincrone, le invocazioni RMI non vengono usate quindi come vere chiamate procedurali, ma come scambi di messaggi non bloccanti che causano transizioni di stato nel client o nel server. Il client invia \texttt{join} e \texttt{play}; il server invia messaggi di callback al client tramite \texttt{receive}.
+E' stata invece implementata un'architettura reattiva basata su notifiche. Le singole invocazioni RMI restano sincrone; i comandi ricevuti vengono accodati e poi elaborati dai loop applicativi. Il client invia \texttt{join} e \texttt{play}; il server invia messaggi di callback al client tramite \texttt{receive}.
 
 Ogni game e' associato a un handler dedicato, eseguito su un virtual thread nel server. Il server mantiene una coda di attesa per il matchmaking e una mappa \texttt{Player -> Game} per instradare le giocate al match corretto. Dentro ogni \texttt{Game} e' presente una coda producer-consumer: \texttt{TTTServiceImpl.play} produce una \texttt{Play}, mentre \texttt{GameHandler} consuma le mosse, aggiorna lo stato, valuta vittoria o pareggio e invia la prossima notifica.
 
@@ -124,8 +124,9 @@ il timeout scade, il task bloccato sulla coda viene cancellato e la partita
 passa allo stato \texttt{Failed}.
 
 Ogni errore di comunicazione durante una callback RMI viene trattato nello stesso
-modo: il gioco viene rimosso dalle strutture del server e i giocatori ancora
-raggiungibili ricevono \texttt{Failed}. Non e' presente un meccanismo di
+modo: il gioco viene prima rimosso dalle strutture del server, poi le notifiche
+finali vengono inviate su task separati per ciascun giocatore. Un client bloccato
+non impedisce la pulizia del match o la notifica dell'altro giocatore. Non e' presente un meccanismo di
 heartbeat: la disconnessione viene rilevata solo quando il server prova a
 notificare un client oppure quando il giocatore corrente non produce una mossa
 entro il timeout.

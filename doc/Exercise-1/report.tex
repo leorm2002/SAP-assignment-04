@@ -30,10 +30,12 @@ sensori in base allo stato corrente. La configurazione iniziale viene letta da u
 dove sono definiti PIN, sensori, aree e ritardi di ingresso e uscita.
 
 \section{Architettura}
-Ogni nodo avvia un actor system \texttt{Alarm}, con ruolo configurato all'avvio. L'attore \textbf{AlarmManager} è il guardian locale: riceve la configurazione, inizializza il \emph{Cluster Sharding} e crea un tastierino locale. Mantieni i riferimenti alla centrale ai sensori e al tastierino.
+Ogni nodo avvia un actor system \texttt{Alarm}, con ruolo configurato all'avvio. L'attore \textbf{AlarmManager} è il guardian locale: riceve la configurazione, inizializza il \emph{Cluster Sharding} e crea un tastierino locale. Mantiene i riferimenti alla centrale, ai sensori e al tastierino.
 \textbf{AlarmSystem} è l'unica autorità sullo stato logico dell'allarme.
 Riceve i comandi provenienti dal tastierino e dai sensori, verifica il PIN
 quando necessario e usa timer interni per modellare i ritardi configurati.
+\textbf{SensorNodeMonitor}, osserva gli eventi di irraggiungibilità e rimozione dei nodi con ruolo \texttt{sensors}. La perdita
+di uno di questi nodi è trattata come un guasto del sottosistema sensori e produce messaggi \texttt{Disconnected} verso la centrale.
 
 \textbf{Sensor} rappresenta un sensore fisico. Quando riceve un \texttt{Trigger} o un evento specifico del proprio tipo (movimento, apertura porta o finestra), inoltra alla centrale il nome del sensore scattato tramite il suo \texttt{EntityRef}.
 
@@ -74,6 +76,7 @@ transizioni.
       \item \textbf{Alarm}: la sirena viene attivata e resta accesa finch\'e non
             viene ricevuto un PIN valido.
       \item \textbf{SensorDied}: stato di errore raggiunto alla ricezione di \texttt{Disconnected}.
+            I timer pendenti vengono cancellati e la sirena viene attivata.
             Anche questo stato richiede un PIN valido per tornare al sistema disarmato.
 \end{itemize}
 Gli stati virtuali sono stati osservabili dall'esterno ma che non hanno una vera controparte all'interno della macchina a stati concreta ma sono invece dati dall'unione di uno stato ed una condizione
@@ -87,7 +90,7 @@ Gli stati virtuali sono stati osservabili dall'esterno ma che non hanno una vera
 \end{figure}
 
 \section{Protocollo di messaggistica}
-La comunicazione interna è basata su messaggi immutabili e tipizzati. Tutti i messaggi estendono il marker \texttt{CborSerializable}, associato a Jackson CBOR in \texttt{application.conf} per la serializzazione tra nodi. Il protocollo della centrale comprende:
+La comunicazione interna è basata su messaggi immutabili e tipizzati. I comandi dei sensori e il protocollo della centrale estendono il marker \texttt{CborSerializable}, associato a Jackson CBOR in \texttt{application.conf} per la serializzazione tra nodi. Il protocollo della centrale comprende:
 \begin{itemize}
       \item \texttt{ArmAll(pin)}: richiede l'armamento completo del sistema.
       \item \texttt{ArmAreas(pin, areas)}: arma solo le aree indicate.
@@ -95,7 +98,10 @@ La comunicazione interna è basata su messaggi immutabili e tipizzati. Tutti i m
             corso.
       \item \texttt{Tripped(sensorName)}: segnala lo scatto di un sensore.
       \item \texttt{Disconnected(sensorName)}: segnala il fallimento di un
-            sensore. In questa versione (cluster) il guardian non usa \texttt{watch} ma lo riceve
+            sensore. Nella versione cluster viene inviato da \texttt{SensorNodeMonitor}
+            quando un nodo \texttt{sensors} diventa irraggiungibile o viene rimosso,
+            anche a seguito di arresto ordinato. Ogni indisponibilità viene segnalata
+            una sola volta per nodo, fino a un eventuale ritorno alla raggiungibilità.
       \item \texttt{GetState(replyTo)}: restituisce lo stato corrente alla
             dashboard o ad altri client.
 \end{itemize}
